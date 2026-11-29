@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f25c78">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Lune">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
+<title>Lune — Suivi de cycle</title>
+<style>
+:root{
+  --bg:#fff7f8;--card:#fff;--ink:#2b2230;--muted:#8a7f8f;--line:#f1e4e8;
+  --period:#f25c78;--period-soft:#fde0e6;--fertile:#4bb3a7;--fertile-soft:#d9f2ef;
+  --ovu:#2f8f84;--pred:#f7a8b8;--accent:#7a5af8;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+main{max-width:520px;margin:0 auto;padding:16px 16px calc(96px + env(safe-area-inset-bottom))}
+h1{font-size:22px;margin:8px 0 16px}
+h2{font-size:17px;margin:0 0 12px}
+.card{background:var(--card);border-radius:20px;padding:18px;margin-bottom:14px;box-shadow:0 2px 10px rgba(242,92,120,.07)}
+.muted{color:var(--muted);font-size:14px}
+button{font:inherit;border:0;cursor:pointer}
+.btn{background:var(--period);color:#fff;border-radius:14px;padding:13px 18px;font-weight:600;width:100%}
+.btn.sec{background:var(--period-soft);color:var(--period)}
+.btn.ghost{background:#f3eff5;color:var(--ink)}
+.btn.danger{background:#fff0f0;color:#c0392b}
+input,select,textarea{font:inherit;width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--ink)}
+label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
+.row{display:flex;gap:10px}.row>*{flex:1}
+/* Home ring */
+.ring-wrap{position:relative;width:250px;height:250px;margin:6px auto 10px}
+.ring-wrap svg{width:100%;height:100%;transform:rotate(-90deg)}
+.ring-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:30px}
+.ring-center .big{font-size:40px;font-weight:700;line-height:1.05}
+.ring-center .lbl{font-size:14px;color:var(--muted)}
+.phase{display:inline-block;padding:5px 12px;border-radius:99px;font-size:13px;font-weight:600;margin-top:8px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stat{background:var(--bg);border-radius:14px;padding:12px}
+.stat b{display:block;font-size:17px}
+/* Calendar */
+.cal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.cal-head button{background:#f3eff5;border-radius:10px;width:38px;height:38px;font-size:18px}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+.dow{font-size:12px;color:var(--muted);padding:4px 0}
+.day{aspect-ratio:1;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:15px;position:relative;background:none;color:var(--ink)}
+.day.out{opacity:.3}
+.day.period{background:var(--period);color:#fff;font-weight:600}
+.day.pred{border:2px dashed var(--pred);color:var(--period)}
+.day.fertile{background:var(--fertile-soft);color:var(--ovu)}
+.day.ovu{background:var(--fertile);color:#fff;font-weight:600}
+.day.today{outline:2px solid var(--accent);outline-offset:1px}
+.day.logged::after{content:"";position:absolute;bottom:4px;width:5px;height:5px;border-radius:50%;background:var(--accent)}
+.day.period.logged::after,.day.ovu.logged::after{background:#fff}
+.legend{display:flex;flex-wrap:wrap;gap:10px 14px;font-size:13px;color:var(--muted);margin-top:12px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+/* Chips */
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{padding:8px 13px;border-radius:99px;background:#f3eff5;font-size:14px;color:var(--ink)}
+.chip.on{background:var(--period);color:#fff}
+.chip.on.g{background:var(--accent)}
+.chip.on.t{background:var(--fertile)}
+/* Nav */
+nav{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);display:flex;justify-content:space-around;padding:8px 0 calc(8px + env(safe-area-inset-bottom));z-index:5}
+nav button{background:none;color:var(--muted);font-size:12px;display:flex;flex-direction:column;align-items:center;gap:2px;flex:1}
+nav button span{font-size:22px}
+nav button.on{color:var(--period);font-weight:600}
+/* Sheet */
+.sheet-bg{position:fixed;inset:0;background:rgba(43,34,48,.35);display:none;z-index:10}
+.sheet{position:fixed;left:0;right:0;bottom:0;max-height:90vh;overflow:auto;background:#fff;border-radius:22px 22px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));max-width:520px;margin:0 auto;transform:translateY(100%);transition:transform .25s;z-index:11}
+.sheet.open{transform:none}
+.list-item{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}
+.list-item:last-child{border:0}
+.bar{height:8px;border-radius:4px;background:var(--period-soft);margin-top:6px;overflow:hidden}
+.bar>div{height:100%;background:var(--period)}
+.hidden{display:none!important}
+.tip{background:linear-gradient(135deg,#fde0e6,#efe7ff);border-radius:16px;padding:14px;font-size:14px}
+</style>
+</head>
+<body>
+<main id="app"></main>
+
+<nav id="nav" class="hidden">
+  <button data-tab="home" class="on"><span>🌙</span>Aujourd'hui</button>
+  <button data-tab="calendar"><span>📅</span>Calendrier</button>
+  <button data-tab="insights"><span>📊</span>Analyses</button>
+  <button data-tab="settings"><span>⚙️</span>Réglages</button>
+</nav>
+
+<div class="sheet-bg" id="sheetBg"></div>
+<div class="sheet" id="sheet"></div>
+
+<script>
+/* ============ Stockage (100 % local, sur l'appareil) ============ */
+const KEY = 'lune-data-v1';
+const defaults = { setup:false, name:'', cycleLen:28, periodLen:5, logs:{} };
+// logs: { 'YYYY-MM-DD': { flow:'light|medium|heavy|spotting', symptoms:[], moods:[], temp:'', note:'' } }
+let data = load();
+function load(){ try { return Object.assign({}, defaults, JSON.parse(localStorage.getItem(KEY)||'{}')); } catch { return {...defaults}; } }
+function save(){ localStorage.setItem(KEY, JSON.stringify(data)); }
+
+/* ============ Dates ============ */
+const DAY = 86400000;
+const iso = d => { const x=new Date(d); return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0'); };
+const parse = s => { const [y,m,d]=s.split('-').map(Number); return new Date(y,m-1,d); };
+const addDays = (d,n) => { const x=new Date(d); x.setDate(x.getDate()+n); return x; };
+const diff = (a,b) => Math.round((parse(iso(a)) - parse(iso(b)))/DAY);
+const today = () => parse(iso(new Date()));
+const MONTHS = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
+const fmt = d => d.getDate()+' '+MONTHS[d.getMonth()];
+const fmtLong = d => d.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'});
+
+/* ============ Calcul du cycle ============ */
+const isPeriodLog = l => l && l.flow && l.flow !== 'spotting';
+
+// Regroupe les jours de règles consécutifs (tolère 1 jour de trou) en périodes
+function periods(){
+  const days = Object.keys(data.logs).filter(k => isPeriodLog(data.logs[k])).sort();
+  const res = [];
+  for (const k of days){
+    const d = parse(k), last = res[res.length-1];
+    if (last && diff(d, last.end) <= 2) last.end = d; else res.push({start:d, end:d});
+  }
+  return res;
+}
+
+function stats(){
+  const ps = periods();
+  const lens = [];
+  for (let i=1;i<ps.length;i++){ const l = diff(ps[i].start, ps[i-1].start); if (l>=15 && l<=60) lens.push(l); }
+  const recent = lens.slice(-6);
+  const cycleLen = recent.length ? Math.round(recent.reduce((a,b)=>a+b,0)/recent.length) : data.cycleLen;
+  const pl = ps.slice(-6).map(p => diff(p.end,p.start)+1);
+  const periodLen = pl.length ? Math.round(pl.reduce((a,b)=>a+b,0)/pl.length) : data.periodLen;
+  const min = lens.length ? Math.min(...lens) : null, max = lens.length ? Math.max(...lens) : null;
+  return { ps, lens, cycleLen, periodLen, min, max, regular: lens.length>=3 ? (max-min)<=7 : null };
+}
+
+// Prédit les règles, l'ovulation et la fenêtre fertile pour une plage de cycles futurs
+function predictions(n=6){
+  const s = stats(); const last = s.ps[s.ps.length-1];
+  if (!last) return { s, cycles:[] };
+  const cycles = [];
+  // cycle en cours + cycles futurs
+  let start = last.start;
+  const t = today();
+  for (let i=0;i<n+24;i++){
+    const next = addDays(start, s.cycleLen);
+    const ovu = addDays(next, -14);
+    cycles.push({ start, next, ovu, fertStart:addDays(ovu,-5), fertEnd:addDays(ovu,1), predicted:i>0 });
+    start = next;
+    if (cycles.filter(c=>c.start>t).length >= n) break;
+  }
+  return { s, cycles };
+}
+
+function dayInfo(d){
+  const k = iso(d), log = data.logs[k];
+  const { s, cycles } = predictions(12);
+  const info = { log, period: isPeriodLog(log), spotting: log && log.flow==='spotting', pred:false, fertile:false, ovu:false };
+  for (const c of cycles){
+    if (c.predicted && d >= c.start && d < addDays(c.start, s.periodLen) && d >= today()) info.pred = !info.period;
+    if (d >= c.fertStart && d <= c.fertEnd) info.fertile = true;
+    if (diff(d, c.ovu) === 0) info.ovu = true;
+  }
+  return info;
+}
+
+function current(){
+  const { s, cycles } = predictions(3);
+  if (!cycles.length) return null;
+  const t = today();
+  // trouve le cycle contenant aujourd'hui
+  let c = cycles.find(c => t >= c.start && t < c.next) || cycles[0];
+  // si les règles sont en retard, rester sur le dernier cycle réel
+  const lastReal = cycles[0];
+  const late = t >= lastReal.next && s.ps.length;
+  if (late) c = lastReal;
+  const dayN = diff(t, c.start) + 1;
+  const toNext = diff(c.next, t);
+  let phase, color, bg;
+  const lastP = s.ps[s.ps.length-1];
+  const inPeriod = isPeriodLog(data.logs[iso(t)]) || (!late && dayN <= s.periodLen && diff(t, lastP.end) <= 1);
+  if (late) { phase='Règles en retard'; color='#c0392b'; bg='#fff0f0'; }
+  else if (inPeriod) { phase='Règles'; color=getVar('--period'); bg=getVar('--period-soft'); }
+  else if (diff(t,c.ovu)===0) { phase='Ovulation'; color='#fff'; bg=getVar('--fertile'); }
+  else if (t>=c.fertStart && t<=c.fertEnd) { phase='Fenêtre fertile'; color=getVar('--ovu'); bg=getVar('--fertile-soft'); }
+  else if (t < c.ovu) { phase='Phase folliculaire'; color=getVar('--accent'); bg='#efe7ff'; }
+  else { phase='Phase lutéale'; color='#b7791f'; bg='#fdf3e1'; }
+  return { s, c, dayN, toNext, late, lateBy: late ? diff(t, lastReal.next) : 0, phase, color, bg };
+}
+function getVar(v){ return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+
+/* ============ Contenus ============ */
+const FLOWS = [['spotting','Traces'],['light','Léger'],['medium','Moyen'],['heavy','Abondant']];
+const SYMPTOMS = ['Crampes','Maux de tête','Seins sensibles','Ballonnements','Acné','Fatigue','Mal de dos','Nausées','Envies alimentaires','Insomnie','Pertes blanches','Libido ↑','Libido ↓'];
+const MOODS = ['😊 Bien','😌 Calme','😍 Amoureuse','⚡ Énergique','😢 Triste','😠 Irritable','😰 Anxieuse','😴 Épuisée','🎢 Sautes d\'humeur'];
+const TIPS = {
+  'Règles': 'Pense à bien t\'hydrater. Une bouillotte et une activité douce (marche, yoga) peuvent soulager les crampes.',
+  'Phase folliculaire': 'L\'énergie remonte souvent pendant cette phase : bon moment pour les activités plus intenses.',
+  'Fenêtre fertile': 'Les chances de conception sont plus élevées ces jours-ci.',
+  'Ovulation': 'Jour estimé de l\'ovulation — c\'est le pic de fertilité du cycle.',
+  'Phase lutéale': 'Fatigue, fringales ou humeur changeante sont fréquentes avant les règles. Prends soin de toi 💗',
+  'Règles en retard': 'Un retard peut venir du stress, d\'un voyage ou d\'un changement de rythme. Si le doute persiste, un test ou un avis médical peut rassurer.'
+};
+
+/* ============ Rendu ============ */
+let tab = 'home', calMonth = new Date(today().getFullYear(), today().getMonth(), 1);
+const $ = s => document.querySelector(s);
+const app = $('#app');
+
+function render(){
+  $('#nav').classList.toggle('hidden', !data.setup);
+  if (!data.setup) return renderSetup();
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab===tab));
+  ({home:renderHome, calendar:renderCalendar, insights:renderInsights, settings:renderSettings})[tab]();
+  window.scrollTo(0,0);
+}
+
+function renderSetup(){
+  app.innerHTML = `
+    <div style="text-align:center;margin:30px 0 20px"><img src="icon.svg" width="76" alt=""><h1 style="margin-top:12px">Bienvenue sur Lune 🌙</h1>
+    <p class="muted">Ton suivi de cycle, privé : tout reste sur ce téléphone.</p></div>
+    <div class="card">
+      <label>Ton prénom (facultatif)</label><input id="sName" placeholder="Prénom">
+      <label>Premier jour de tes dernières règles</label><input id="sLast" type="date" max="${iso(today())}" value="${iso(addDays(today(),-7))}">
+      <div class="row">
+        <div><label>Durée du cycle (jours)</label><input id="sCycle" type="number" min="15" max="60" value="28"></div>
+        <div><label>Durée des règles</label><input id="sPeriod" type="number" min="1" max="12" value="5"></div>
+      </div>
+      <p class="muted" style="margin-top:12px">Pas sûre ? Garde 28 et 5 : l'appli s'ajustera au fil des mois.</p>
+      <button class="btn" id="sGo" style="margin-top:8px">Commencer</button>
+    </div>`;
+  $('#sGo').onclick = () => {
+    const last = $('#sLast').value; if (!last) return alert('Indique la date de tes dernières règles.');
+    data.name = $('#sName').value.trim();
+    data.cycleLen = clamp(+$('#sCycle').value||28,15,60);
+    data.periodLen = clamp(+$('#sPeriod').value||5,1,12);
+    for (let i=0;i<data.periodLen;i++){ const d=addDays(parse(last),i); if (d<=today()) data.logs[iso(d)] = {...(data.logs[iso(d)]||{}), flow: i<2?'medium':'light'}; }
+    data.setup = true; save(); render();
+  };
+}
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+function renderHome(){
+  const cur = current();
+  const t = today(), tl = data.logs[iso(t)];
+  if (!cur){ app.innerHTML = `<h1>Bonjour${data.name?' '+esc(data.name):''} 👋</h1><div class="card"><p>Enregistre tes prochaines règles pour voir tes prédictions.</p><button class="btn" onclick="openLog('${iso(t)}')">Ajouter des règles</button></div>`; return; }
+  const { s, c, dayN, toNext, late, lateBy, phase, color, bg } = cur;
+  const R=105, C=2*Math.PI*R, len=s.cycleLen;
+  const arc = (from,to,col,w=18) => `<circle cx="125" cy="125" r="${R}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-dasharray="${Math.max(0,(to-from)/len*C-2)} ${C}" stroke-dashoffset="${-from/len*C}"/>`;
+  const ovuDay = diff(c.ovu,c.start);
+  const pos = Math.min(dayN-1, len-1)/len*2*Math.PI;
+  const big = late ? `+${lateBy} j` : toNext===0 ? "Aujourd'hui" : `${toNext} j`;
+  const lbl = late ? 'de retard' : toNext===0 ? 'règles prévues' : 'avant les règles';
+  app.innerHTML = `
+    <h1>Bonjour${data.name?' '+esc(data.name):''} 👋</h1>
+    <div class="card" style="text-align:center">
+      <div class="muted" style="text-transform:capitalize">${fmtLong(t)}</div>
+      <div class="ring-wrap">
+        <svg viewBox="0 0 250 250">
+          <circle cx="125" cy="125" r="${R}" fill="none" stroke="#f6eef1" stroke-width="18"/>
+          ${arc(0, s.periodLen, getVar('--period'))}
+          ${arc(ovuDay-5, ovuDay+2, getVar('--fertile'))}
+          ${arc(ovuDay, ovuDay+1, getVar('--ovu'),24)}
+          <circle cx="${125+R*Math.cos(pos+Math.PI/len)}" cy="${125+R*Math.sin(pos+Math.PI/len)}" r="13" fill="#fff" stroke="${getVar('--accent')}" stroke-width="5"/>
+        </svg>
+        <div class="ring-center">
+          <div class="lbl">Jour ${dayN} du cycle</div>
+          <div class="big">${big}</div>
+          <div class="lbl">${lbl}</div>
+          <span class="phase" style="color:${color};background:${bg}">${phase}</span>
+        </div>
+      </div>
+      <button class="btn" onclick="openLog('${iso(t)}')">${tl ? '✏️ Modifier ma journée' : '＋ Noter ma journée'}</button>
+      ${isPeriodLog(tl) ? '' : `<button class="btn sec" style="margin-top:8px" onclick="quickPeriod()">🩸 Mes règles ont commencé</button>`}
+    </div>
+    <div class="card">
+      <div class="stats">
+        <div class="stat"><span class="muted">Prochaines règles</span><b>${fmt(late?t:c.next)}</b></div>
+        <div class="stat"><span class="muted">Ovulation estimée</span><b>${fmt(c.ovu < t && !late ? addDays(c.ovu,s.cycleLen) : c.ovu)}</b></div>
+        <div class="stat"><span class="muted">Fenêtre fertile</span><b>${fmt(c.fertEnd < t ? addDays(c.fertStart,s.cycleLen) : c.fertStart)} – ${fmt(c.fertEnd < t ? addDays(c.fertEnd,s.cycleLen) : c.fertEnd)}</b></div>
+        <div class="stat"><span class="muted">Cycle moyen</span><b>${s.cycleLen} jours</b></div>
+      </div>
+    </div>
+    <div class="tip">💡 ${TIPS[phase]}</div>
+    ${tl ? `<div class="card" style="margin-top:14px"><h2>Aujourd'hui</h2>${summary(tl)}</div>` : ''}
+    <p class="muted" style="font-size:12px;margin-top:16px">Les prédictions sont des estimations et ne remplacent ni un avis médical ni une méthode de contraception.</p>`;
+}
+
+function summary(l){
+  const parts = [];
+  if (l.flow) parts.push('🩸 '+FLOWS.find(f=>f[0]===l.flow)[1]);
+  if (l.symptoms?.length) parts.push('🩹 '+l.symptoms.join(', '));
+  if (l.moods?.length) parts.push(l.moods.join(', '));
+  if (l.temp) parts.push('🌡️ '+l.temp+' °C');
+  if (l.sex) parts.push('❤️ Rapport'+(l.sex==='protected'?' protégé':' non protégé'));
+  if (l.note) parts.push('📝 '+esc(l.note));
+  return parts.map(p=>`<div style="margin:4px 0">${p}</div>`).join('') || '<span class="muted">Rien de noté</span>';
+}
+
+function renderCalendar(){
+  const y = calMonth.getFullYear(), m = calMonth.getMonth();
+  const first = new Date(y,m,1), offset = (first.getDay()+6)%7;
+  const start = addDays(first,-offset);
+  let cells = '';
+  ['L','M','M','J','V','S','D'].forEach(d => cells += `<div class="dow">${d}</div>`);
+  for (let i=0;i<42;i++){
+    const d = addDays(start,i); const inf = dayInfo(d);
+    if (i>=35 && d.getMonth()!==m) break;
+    const cls = ['day'];
+    if (d.getMonth()!==m) cls.push('out');
+    if (inf.period) cls.push('period'); else if (inf.ovu) cls.push('ovu'); else if (inf.pred) cls.push('pred'); else if (inf.fertile) cls.push('fertile');
+    if (diff(d,today())===0) cls.push('today');
+    if (inf.log && (inf.log.symptoms?.length||inf.log.moods?.length||inf.log.note||inf.log.temp||inf.log.sex||inf.spotting)) cls.push('logged');
+    cells += `<button class="${cls.join(' ')}" onclick="openLog('${iso(d)}')">${d.getDate()}</button>`;
+  }
+  app.innerHTML = `
+    <h1>Calendrier</h1>
+    <div class="card">
+      <div class="cal-head"><button onclick="moveMonth(-1)">‹</button><b style="text-transform:capitalize">${MONTHS[m]} ${y}</b><button onclick="moveMonth(1)">›</button></div>
+      <div class="grid">${cells}</div>
+      <div class="legend">
+        <span><i style="background:var(--period)"></i>Règles</span>
+        <span><i style="border:2px dashed var(--pred)"></i>Règles prévues</span>
+        <span><i style="background:var(--fertile-soft)"></i>Fertile</span>
+        <span><i style="background:var(--fertile)"></i>Ovulation</span>
+        <span><i style="background:var(--accent);width:6px;height:6px"></i>Notes</span>
+      </div>
+    </div>
+    <p class="muted" style="text-align:center">Touche un jour pour noter tes règles, symptômes ou humeur.</p>`;
+}
+function moveMonth(n){ calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth()+n, 1); renderCalendar(); }
+
+function renderInsights(){
+  const s = stats();
+  const cyc = s.ps.map((p,i)=>({start:p.start, plen:diff(p.end,p.start)+1, clen: s.ps[i+1] ? diff(s.ps[i+1].start,p.start) : null})).reverse();
+  const maxL = Math.max(35, ...cyc.map(c=>c.clen||0));
+  // fréquence des symptômes
+  const cnt = {};
+  Object.values(data.logs).forEach(l => [...(l.symptoms||[]),...(l.moods||[])].forEach(x => cnt[x]=(cnt[x]||0)+1));
+  const top = Object.entries(cnt).sort((a,b)=>b[1]-a[1]).slice(0,6);
+  app.innerHTML = `
+    <h1>Analyses</h1>
+    <div class="card"><div class="stats">
+      <div class="stat"><span class="muted">Cycle moyen</span><b>${s.cycleLen} j</b></div>
+      <div class="stat"><span class="muted">Règles moyennes</span><b>${s.periodLen} j</b></div>
+      <div class="stat"><span class="muted">Écart observé</span><b>${s.min!=null?s.min+'–'+s.max+' j':'—'}</b></div>
+      <div class="stat"><span class="muted">Régularité</span><b>${s.regular==null?'Pas assez de données':s.regular?'Régulier ✅':'Irrégulier'}</b></div>
+    </div>
+    ${s.lens.length<3?'<p class="muted" style="margin-top:12px">Les analyses deviennent plus précises après 3 cycles enregistrés.</p>':''}</div>
+    <div class="card"><h2>Historique des cycles</h2>
+      ${cyc.length ? cyc.map(c=>`<div class="list-item" style="display:block">
+        <div style="display:flex;justify-content:space-between"><span>${fmt(c.start)} ${c.start.getFullYear()}</span><span class="muted">${c.clen?c.clen+' j de cycle':'en cours'} · ${c.plen} j de règles</span></div>
+        <div class="bar"><div style="width:${(c.clen||diff(today(),c.start)+1)/maxL*100}%"></div></div></div>`).join('') : '<p class="muted">Aucun cycle enregistré.</p>'}
+    </div>
+    <div class="card"><h2>Ce que tu ressens le plus souvent</h2>
+      ${top.length ? top.map(([k,v])=>`<div class="list-item"><span>${k}</span><span class="muted">${v} fois</span></div>`).join('') : '<p class="muted">Note tes symptômes et ton humeur pour voir des tendances.</p>'}
+    </div>`;
+}
+
+function renderSettings(){
+  app.innerHTML = `
+    <h1>Réglages</h1>
+    <div class="card">
+      <label>Prénom</label><input id="pName" value="${esc(data.name)}">
+      <div class="row">
+        <div><label>Cycle par défaut</label><input id="pCycle" type="number" min="15" max="60" value="${data.cycleLen}"></div>
+        <div><label>Règles par défaut</label><input id="pPeriod" type="number" min="1" max="12" value="${data.periodLen}"></div>
+      </div>
+      <p class="muted">Utilisé tant qu'il n'y a pas assez de cycles enregistrés pour calculer une moyenne.</p>
+      <button class="btn" id="pSave">Enregistrer</button>
+    </div>
+    <div class="card"><h2>Mes données</h2>
+      <p class="muted">Tout est stocké uniquement sur ce téléphone. Fais une sauvegarde de temps en temps.</p>
+      <button class="btn ghost" id="exp">⬇️ Exporter une sauvegarde</button>
+      <button class="btn ghost" style="margin-top:8px" id="impBtn">⬆️ Importer une sauvegarde</button>
+      <input type="file" id="imp" accept="application/json" class="hidden">
+      <button class="btn danger" style="margin-top:8px" id="reset">Tout effacer</button>
+    </div>
+    <div class="card"><h2>Installer l'appli</h2>
+      <p class="muted"><b>iPhone :</b> Safari → bouton Partager → « Sur l'écran d'accueil ».<br><b>Android :</b> Chrome → menu ⋮ → « Installer l'application ».</p>
+    </div>`;
+  $('#pSave').onclick = () => { data.name=$('#pName').value.trim(); data.cycleLen=clamp(+$('#pCycle').value||28,15,60); data.periodLen=clamp(+$('#pPeriod').value||5,1,12); save(); toast('Enregistré ✓'); };
+  $('#exp').onclick = () => { const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'})); a.download='lune-sauvegarde-'+iso(today())+'.json'; a.click(); };
+  $('#impBtn').onclick = () => $('#imp').click();
+  $('#imp').onchange = e => { const f=e.target.files[0]; if(!f) return; f.text().then(t=>{ try{ const d=JSON.parse(t); if(!d.logs) throw 0; data=Object.assign({},defaults,d); save(); toast('Sauvegarde importée ✓'); render(); }catch{ alert('Fichier invalide.'); } }); };
+  $('#reset').onclick = () => { if (confirm('Effacer toutes les données ? Cette action est définitive.')) { localStorage.removeItem(KEY); data=load(); tab='home'; render(); } };
+}
+
+/* ============ Saisie d'une journée ============ */
+function openLog(k){
+  const d = parse(k);
+  if (d > today()) { toast('On ne peut pas encore noter un jour futur'); return; }
+  const l = JSON.parse(JSON.stringify(data.logs[k] || {}));
+  l.symptoms ||= []; l.moods ||= [];
+  const sheet = $('#sheet');
+  const chips = (arr, sel, cls, key) => arr.map(x => `<button class="chip ${cls} ${sel.includes(x)?'on':''}" data-k="${key}" data-v="${x}">${x}</button>`).join('');
+  sheet.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center"><h2 style="text-transform:capitalize;margin:0">${fmtLong(d)}</h2><button class="chip" id="close">✕</button></div>
+    <label>Règles</label>
+    <div class="chips" id="flow">${FLOWS.map(([v,n])=>`<button class="chip ${l.flow===v?'on':''}" data-v="${v}">${n}</button>`).join('')}</div>
+    <label>Symptômes</label><div class="chips">${chips(SYMPTOMS,l.symptoms,'t','symptoms')}</div>
+    <label>Humeur</label><div class="chips">${chips(MOODS,l.moods,'g','moods')}</div>
+    <label>Rapport sexuel</label>
+    <div class="chips" id="sex"><button class="chip ${l.sex==='protected'?'on':''}" data-v="protected">Protégé</button><button class="chip ${l.sex==='unprotected'?'on':''}" data-v="unprotected">Non protégé</button></div>
+    <div class="row"><div><label>Température (°C)</label><input id="temp" type="number" step="0.01" placeholder="36,5" value="${l.temp||''}"></div></div>
+    <label>Note</label><textarea id="note" rows="2" placeholder="Comment te sens-tu ?">${esc(l.note||'')}</textarea>
+    <button class="btn" id="saveLog" style="margin-top:14px">Enregistrer</button>
+    ${data.logs[k] ? '<button class="btn ghost" id="delLog" style="margin-top:8px">Effacer ce jour</button>' : ''}`;
+  sheet.querySelectorAll('#flow .chip').forEach(b => b.onclick = () => { l.flow = l.flow===b.dataset.v ? '' : b.dataset.v; sheet.querySelectorAll('#flow .chip').forEach(x=>x.classList.toggle('on', x.dataset.v===l.flow)); });
+  sheet.querySelectorAll('#sex .chip').forEach(b => b.onclick = () => { l.sex = l.sex===b.dataset.v ? '' : b.dataset.v; sheet.querySelectorAll('#sex .chip').forEach(x=>x.classList.toggle('on', x.dataset.v===l.sex)); });
+  sheet.querySelectorAll('.chip[data-k]').forEach(b => b.onclick = () => { const a=l[b.dataset.k], v=b.dataset.v, i=a.indexOf(v); i<0?a.push(v):a.splice(i,1); b.classList.toggle('on'); });
+  $('#close').onclick = closeSheet;
+  $('#saveLog').onclick = () => {
+    l.temp = $('#temp').value; l.note = $('#note').value.trim();
+    const empty = !l.flow && !l.symptoms.length && !l.moods.length && !l.temp && !l.note && !l.sex;
+    if (empty) delete data.logs[k]; else data.logs[k] = l;
+    save(); closeSheet(); render(); toast('Enregistré ✓');
+  };
+  if ($('#delLog')) $('#delLog').onclick = () => { delete data.logs[k]; save(); closeSheet(); render(); };
+  $('#sheetBg').style.display='block'; requestAnimationFrame(()=>sheet.classList.add('open'));
+}
+function closeSheet(){ $('#sheet').classList.remove('open'); setTimeout(()=>$('#sheetBg').style.display='none',200); }
+$('#sheetBg').onclick = closeSheet;
+
+// "Mes règles ont commencé" : marque aujourd'hui + les jours suivants prévus seront à confirmer
+function quickPeriod(){
+  const k = iso(today());
+  data.logs[k] = {...(data.logs[k]||{}), flow:'medium'};
+  save(); render(); toast('Règles enregistrées 🩸 Pense à noter les jours suivants');
+}
+
+/* ============ Utilitaires ============ */
+function esc(s){ return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function toast(msg){
+  const t=document.createElement('div'); t.textContent=msg;
+  t.style.cssText='position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:#2b2230;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;z-index:20;max-width:90%;text-align:center';
+  document.body.appendChild(t); setTimeout(()=>t.remove(),2200);
+}
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => { tab=b.dataset.tab; render(); });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+render();
+</script>
+</body>
+</html>
