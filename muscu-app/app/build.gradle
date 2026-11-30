@@ -1,0 +1,37 @@
+plugins { id 'com.android.application' }
+
+def vc = (project.findProperty('versionCode') ?: '1').toString().toInteger()
+
+android {
+  namespace 'fr.carnet.muscu'
+  compileSdk 35
+  defaultConfig {
+    applicationId 'fr.carnet.muscu'
+    minSdk 26
+    targetSdk 34
+    versionCode vc
+    versionName "1." + vc
+  }
+  // Clé de signature fixe : permet d'installer les mises à jour par-dessus sans perdre les données
+  signingConfigs {
+    release {
+      storeFile file('../carnet.keystore')
+      storePassword 'carnet-muscu'
+      keyAlias 'carnet'
+      keyPassword 'carnet-muscu'
+    }
+  }
+  buildTypes {
+    release { minifyEnabled false; signingConfig signingConfigs.release }
+  }
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+  }
+  lint { checkReleaseBuilds false; abortOnError false }
+}
+
+dependencies {
+  implementation 'androidx.core:core:1.13.1'
+  implementation 'androidx.webkit:webkit:1.12.1'
+}
