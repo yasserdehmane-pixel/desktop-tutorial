@@ -52,6 +52,7 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
 .day.pred{border:2px dashed var(--pred);color:var(--period)}
 .day.fertile{background:var(--fertile-soft);color:var(--ovu)}
 .day.ovu{background:var(--fertile);color:#fff;font-weight:600}
+.day.missedpill::before{content:"!";position:absolute;top:0;right:2px;font-size:11px;color:#c0392b;font-weight:800}
 .day.today{outline:2px solid var(--accent);outline-offset:1px}
 .day.logged::after{content:"";position:absolute;bottom:4px;width:5px;height:5px;border-radius:50%;background:var(--accent)}
 .day.period.logged::after,.day.ovu.logged::after{background:#fff}
@@ -77,6 +78,15 @@ nav button.on{color:var(--period);font-weight:600}
 .bar{height:8px;border-radius:4px;background:var(--period-soft);margin-top:6px;overflow:hidden}
 .bar>div{height:100%;background:var(--period)}
 .hidden{display:none!important}
+.pill-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:10px}
+.pd{aspect-ratio:1;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;background:#f3eff5;color:var(--muted)}
+.pd.taken{background:var(--fertile);color:#fff}
+.pd.missed{background:#ffe1e1;color:#c0392b;font-weight:700}
+.pd.pause{background:var(--period-soft);color:var(--period)}
+.pd.now{outline:2px solid var(--accent);outline-offset:1px;color:var(--ink);font-weight:700}
+.alert{border-radius:14px;padding:12px 14px;font-size:14px;margin-bottom:12px}
+.alert.red{background:#fff0f0;color:#9b2c2c}
+.alert.ok{background:var(--fertile-soft);color:var(--ovu)}
 .tip{background:linear-gradient(135deg,#fde0e6,#efe7ff);border-radius:16px;padding:14px;font-size:14px}
 </style>
 </head>
@@ -87,6 +97,7 @@ nav button.on{color:var(--period);font-weight:600}
   <button data-tab="home" class="on"><span>🌙</span>Aujourd'hui</button>
   <button data-tab="calendar"><span>📅</span>Calendrier</button>
   <button data-tab="insights"><span>📊</span>Analyses</button>
+  <button data-tab="pill"><span>💊</span>Pilule</button>
   <button data-tab="settings"><span>⚙️</span>Réglages</button>
 </nav>
 
@@ -96,7 +107,8 @@ nav button.on{color:var(--period);font-weight:600}
 <script>
 /* ============ Stockage (100 % local, sur l'appareil) ============ */
 const KEY = 'lune-data-v1';
-const defaults = { setup:false, name:'', cycleLen:28, periodLen:5, logs:{} };
+const defaults = { setup:false, name:'', cycleLen:28, periodLen:5, logs:{}, pill:null, pillTaken:{}, notified:{} };
+// pill: { name, active, pause, start:'YYYY-MM-DD' (1er comprimé d'une plaquette), time:'HH:MM' }
 // logs: { 'YYYY-MM-DD': { flow:'light|medium|heavy|spotting', symptoms:[], moods:[], temp:'', note:'' } }
 let data = load();
 function load(){ try { return Object.assign({}, defaults, JSON.parse(localStorage.getItem(KEY)||'{}')); } catch { return {...defaults}; } }
@@ -157,6 +169,74 @@ function predictions(n=6){
   return { s, cycles };
 }
 
+/* ============ Pilule ============ */
+const pillOn = () => !!(data.pill && data.pill.start);
+// Infos pilule pour un jour donné
+function pillDay(d){
+  if (!pillOn()) return null;
+  const P = data.pill, total = P.active + P.pause, n = diff(d, parse(P.start));
+  if (n < 0) return null;
+  const k = n % total, packStart = addDays(parse(P.start), n - k);
+  const active = k < P.active;
+  return { k, n:k+1, active, pauseDay: active ? 0 : k - P.active + 1, packStart,
+    pauseStart: addDays(packStart, P.active), resume: addDays(packStart, total),
+    taken: data.pillTaken[iso(d)] || null };
+}
+function timeOn(d, hhmm){ const [h,m]=hhmm.split(':').map(Number); const x=new Date(d); x.setHours(h,m,0,0); return x; }
+function pillStatus(){
+  const t = today(), pd = pillDay(t); if (!pd) return null;
+  const due = timeOn(t, data.pill.time), now = new Date();
+  const lateMin = pd.active && !pd.taken ? Math.floor((now - due)/60000) : -1;
+  // comprimés actifs non pris dans la plaquette en cours (jours passés)
+  const missed = [];
+  for (let i=1;i<=pd.k;i++){ const d=addDays(t,-i), x=pillDay(d); if (x && x.active && !x.taken && d>=pd.packStart) missed.push(d); }
+  return { ...pd, lateMin, missed };
+}
+function takePill(k){ const n=new Date(); data.pillTaken[k] = String(n.getHours()).padStart(2,'0')+':'+String(n.getMinutes()).padStart(2,'0'); save(); render(); toast('Comprimé noté ✓'); }
+function untakePill(k){ delete data.pillTaken[k]; save(); render(); }
+
+// Fichier calendrier (.ics) avec les alarmes : sonne même appli fermée
+function exportIcs(){
+  const P = data.pill, t = today();
+  let start = parse(P.start); const total = P.active + P.pause;
+  while (addDays(start,total) <= t) start = addDays(start,total);
+  const dt = (d,hhmm) => iso(d).replace(/-/g,'') + (hhmm ? 'T'+hhmm.replace(':','')+'00' : '');
+  const stamp = new Date().toISOString().replace(/[-:]/g,'').split('.')[0]+'Z';
+  const L = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Lune//Pilule//FR','CALSCALE:GREGORIAN','METHOD:PUBLISH','X-WR-CALNAME:Pilule '+P.name];
+  const alarm = (txt) => ['BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+txt,'TRIGGER:PT0M','END:VALARM','BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:Rappel : '+txt,'TRIGGER:PT30M','END:VALARM'];
+  const end = (d,hhmm) => { const x=timeOn(d,hhmm); x.setMinutes(x.getMinutes()+10); return iso(x).replace(/-/g,'')+'T'+String(x.getHours()).padStart(2,'0')+String(x.getMinutes()).padStart(2,'0')+'00'; };
+  for (let p=0;p<13;p++){
+    const ps = addDays(start, p*total), uid = iso(ps)+'-'+Math.random().toString(36).slice(2);
+    L.push('BEGIN:VEVENT','UID:'+uid+'-a@lune','DTSTAMP:'+stamp,'DTSTART:'+dt(ps,P.time),'DTEND:'+end(ps,P.time),
+      'SUMMARY:💊 '+(p===0?'Pilule ':'Reprise ! Nouvelle plaquette ')+P.name, ...alarm('Prendre la pilule '+P.name), 'END:VEVENT');
+    if (P.active>1) L.push('BEGIN:VEVENT','UID:'+uid+'-b@lune','DTSTAMP:'+stamp,'DTSTART:'+dt(addDays(ps,1),P.time),'DTEND:'+end(addDays(ps,1),P.time),
+      'RRULE:FREQ=DAILY;COUNT='+(P.active-1),'SUMMARY:💊 Pilule '+P.name, ...alarm('Prendre la pilule '+P.name), 'END:VEVENT');
+    if (P.pause>0) L.push('BEGIN:VEVENT','UID:'+uid+'-c@lune','DTSTAMP:'+stamp,'DTSTART;VALUE=DATE:'+dt(addDays(ps,P.active)),'DTEND;VALUE=DATE:'+dt(addDays(ps,total)),
+      'SUMMARY:⏸️ Pause pilule ('+P.pause+' j) – reprise le '+fmt(addDays(ps,total)),'TRANSP:TRANSPARENT','END:VEVENT');
+  }
+  L.push('END:VCALENDAR');
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([L.join('\r\n')],{type:'text/calendar'})); a.download='rappels-pilule.ics'; document.body.appendChild(a); a.click(); a.remove();
+}
+
+// Notifications quand l'appli est ouverte ou en arrière-plan récent
+async function askNotif(){
+  if (!('Notification' in window)) return alert("Ton téléphone ne permet pas les notifications pour cette appli. Utilise plutôt les alarmes du calendrier.");
+  const r = await Notification.requestPermission();
+  toast(r==='granted' ? 'Notifications activées ✓' : 'Notifications refusées'); render();
+}
+async function notify(title, body){
+  if (!('Notification' in window) || Notification.permission!=='granted') return;
+  try { const reg = await navigator.serviceWorker.ready; reg.showNotification(title,{body,icon:'icon.svg',tag:'pill'}); }
+  catch { new Notification(title,{body}); }
+}
+function checkReminders(){
+  if (!pillOn()) return;
+  const st = pillStatus(); if (!st) return;
+  const k = iso(today());
+  if (st.active && !st.taken && st.lateMin >= 0 && !data.notified[k]) { data.notified[k]=1; save(); notify('💊 C\'est l\'heure de ta pilule', data.pill.name+' – comprimé '+st.n+'/'+data.pill.active); }
+  if (!st.active && st.pauseDay===data.pill.pause && !data.notified[k+'r']) { data.notified[k+'r']=1; save(); notify('💊 Reprise demain', 'Nouvelle plaquette demain à '+data.pill.time); }
+}
+
 function dayInfo(d){
   const k = iso(d), log = data.logs[k];
   const { s, cycles } = predictions(12);
@@ -165,6 +245,12 @@ function dayInfo(d){
     if (c.predicted && d >= c.start && d < addDays(c.start, s.periodLen) && d >= today()) info.pred = !info.period;
     if (d >= c.fertStart && d <= c.fertEnd) info.fertile = true;
     if (diff(d, c.ovu) === 0) info.ovu = true;
+  }
+  if (pillOn()){
+    const pd = pillDay(d);
+    info.fertile = info.ovu = false;
+    info.pred = !!(pd && !pd.active && d >= today() && !info.period);
+    info.pillMissed = !!(pd && pd.active && !pd.taken && d < today());
   }
   return info;
 }
@@ -204,6 +290,8 @@ const TIPS = {
   'Fenêtre fertile': 'Les chances de conception sont plus élevées ces jours-ci.',
   'Ovulation': 'Jour estimé de l\'ovulation — c\'est le pic de fertilité du cycle.',
   'Phase lutéale': 'Fatigue, fringales ou humeur changeante sont fréquentes avant les règles. Prends soin de toi 💗',
+  'Pilule active': 'Prends ton comprimé chaque jour à la même heure. En cas d\'oubli, regarde l\'onglet 💊 Pilule.',
+  'Pause pilule': 'Pendant la pause, des saignements (règles de privation) sont normaux. Ne pas oublier la reprise ! 🗓️',
   'Règles en retard': 'Un retard peut venir du stress, d\'un voyage ou d\'un changement de rythme. Si le doute persiste, un test ou un avis médical peut rassurer.'
 };
 
@@ -216,7 +304,7 @@ function render(){
   $('#nav').classList.toggle('hidden', !data.setup);
   if (!data.setup) return renderSetup();
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab===tab));
-  ({home:renderHome, calendar:renderCalendar, insights:renderInsights, settings:renderSettings})[tab]();
+  ({pill:renderPill, home:renderHome, calendar:renderCalendar, insights:renderInsights, settings:renderSettings})[tab]();
   window.scrollTo(0,0);
 }
 
@@ -246,6 +334,7 @@ function renderSetup(){
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 
 function renderHome(){
+  if (pillOn()) return renderHomePill();
   const cur = current();
   const t = today(), tl = data.logs[iso(t)];
   if (!cur){ app.innerHTML = `<h1>Bonjour${data.name?' '+esc(data.name):''} 👋</h1><div class="card"><p>Enregistre tes prochaines règles pour voir tes prédictions.</p><button class="btn" onclick="openLog('${iso(t)}')">Ajouter des règles</button></div>`; return; }
@@ -315,6 +404,7 @@ function renderCalendar(){
     if (d.getMonth()!==m) cls.push('out');
     if (inf.period) cls.push('period'); else if (inf.ovu) cls.push('ovu'); else if (inf.pred) cls.push('pred'); else if (inf.fertile) cls.push('fertile');
     if (diff(d,today())===0) cls.push('today');
+    if (inf.pillMissed) cls.push('missedpill');
     if (inf.log && (inf.log.symptoms?.length||inf.log.moods?.length||inf.log.note||inf.log.temp||inf.log.sex||inf.spotting)) cls.push('logged');
     cells += `<button class="${cls.join(' ')}" onclick="openLog('${iso(d)}')">${d.getDate()}</button>`;
   }
@@ -325,9 +415,9 @@ function renderCalendar(){
       <div class="grid">${cells}</div>
       <div class="legend">
         <span><i style="background:var(--period)"></i>Règles</span>
-        <span><i style="border:2px dashed var(--pred)"></i>Règles prévues</span>
-        <span><i style="background:var(--fertile-soft)"></i>Fertile</span>
-        <span><i style="background:var(--fertile)"></i>Ovulation</span>
+        <span><i style="border:2px dashed var(--pred)"></i>${pillOn()?'Pause pilule':'Règles prévues'}</span>
+        ${pillOn() ? '<span><b style="color:#c0392b">!</b> Pilule oubliée</span>' : `<span><i style="background:var(--fertile-soft)"></i>Fertile</span>
+        <span><i style="background:var(--fertile)"></i>Ovulation</span>`}
         <span><i style="background:var(--accent);width:6px;height:6px"></i>Notes</span>
       </div>
     </div>
@@ -391,6 +481,116 @@ function renderSettings(){
   $('#reset').onclick = () => { if (confirm('Effacer toutes les données ? Cette action est définitive.')) { localStorage.removeItem(KEY); data=load(); tab='home'; render(); } };
 }
 
+/* ============ Accueil en mode pilule ============ */
+function renderHomePill(){
+  const P = data.pill, st = pillStatus(), t = today(), tl = data.logs[iso(t)];
+  if (!st){ app.innerHTML = `<h1>Bonjour${data.name?' '+esc(data.name):''} 👋</h1><div class="card"><p>Ta plaquette commence le ${fmt(parse(P.start))}.</p></div>`; return; }
+  const total = P.active + P.pause, R=105, C=2*Math.PI*R;
+  const arc = (from,to,col,w=18) => `<circle cx="125" cy="125" r="${R}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-dasharray="${Math.max(0,(to-from)/total*C-3)} ${C}" stroke-dashoffset="${-from/total*C}"/>`;
+  const pos = st.k/total*2*Math.PI + Math.PI/total;
+  const phase = st.active ? 'Pilule active' : 'Pause pilule';
+  let center, action, alerts = '';
+  if (st.active){
+    center = `<div class="lbl">Comprimé</div><div class="big">${st.n}<span style="font-size:22px;color:var(--muted)">/${P.active}</span></div><div class="lbl">${st.taken?'pris à '+st.taken+' ✓':'à prendre à '+P.time}</div>`;
+    action = st.taken ? `<button class="btn ghost" onclick="untakePill('${iso(t)}')">✓ Pris à ${st.taken} — annuler</button>`
+                      : `<button class="btn" style="background:var(--fertile)" onclick="takePill('${iso(t)}')">💊 J'ai pris ma pilule</button>`;
+    if (!st.taken && st.lateMin >= 12*60) alerts += `<div class="alert red">⚠️ Plus de 12 h de retard : prends-la dès que possible et consulte la notice ou ton pharmacien (protection possiblement réduite).</div>`;
+    else if (!st.taken && st.lateMin > 0) alerts += `<div class="alert red">⏰ En retard de ${st.lateMin>=60?Math.floor(st.lateMin/60)+' h '+(st.lateMin%60)+' min':st.lateMin+' min'} — prends-la maintenant.</div>`;
+  } else {
+    center = `<div class="lbl">Pause</div><div class="big">J${st.pauseDay}<span style="font-size:22px;color:var(--muted)">/${P.pause}</span></div><div class="lbl">reprise ${diff(st.resume,t)===1?'<b>demain</b>':'le '+fmt(st.resume)}<br>à ${P.time}</div>`;
+    action = '';
+  }
+  if (st.missed.length) alerts += `<div class="alert red">❗ ${st.missed.length===1?'Comprimé du '+fmt(st.missed[0])+' non noté':st.missed.length+' comprimés non notés dans cette plaquette'}. <a href="#" onclick="tab='pill';render();return false">Vérifier</a></div>`;
+  app.innerHTML = `
+    <h1>Bonjour${data.name?' '+esc(data.name):''} 👋</h1>
+    ${alerts}
+    <div class="card" style="text-align:center">
+      <div class="muted" style="text-transform:capitalize">${fmtLong(t)}</div>
+      <div class="ring-wrap">
+        <svg viewBox="0 0 250 250">
+          <circle cx="125" cy="125" r="${R}" fill="none" stroke="#f6eef1" stroke-width="18"/>
+          ${arc(0, P.active, getVar('--fertile'))}
+          ${P.pause ? arc(P.active, total, getVar('--period')) : ''}
+          <circle cx="${125+R*Math.cos(pos)}" cy="${125+R*Math.sin(pos)}" r="13" fill="#fff" stroke="${getVar('--accent')}" stroke-width="5"/>
+        </svg>
+        <div class="ring-center">${center}<span class="phase" style="color:${st.active?getVar('--ovu'):getVar('--period')};background:${st.active?getVar('--fertile-soft'):getVar('--period-soft')}">${esc(P.name)}</span></div>
+      </div>
+      ${action}
+      <button class="btn sec" style="margin-top:8px" onclick="openLog('${iso(t)}')">${tl ? '✏️ Modifier ma journée' : '＋ Noter règles / symptômes / humeur'}</button>
+    </div>
+    <div class="card"><div class="stats">
+      ${P.pause ? `<div class="stat"><span class="muted">${st.active?'Début de la pause':'Pause depuis le'}</span><b>${fmt(st.pauseStart)}</b></div>
+      <div class="stat"><span class="muted">Reprise</span><b>${fmt(st.resume)}</b></div>` : `<div class="stat"><span class="muted">Nouvelle plaquette</span><b>${fmt(st.resume)}</b></div>`}
+      <div class="stat"><span class="muted">Heure de prise</span><b>${P.time}</b></div>
+      <div class="stat"><span class="muted">Plaquette</span><b>${P.active}${P.pause?' + '+P.pause+' pause':' en continu'}</b></div>
+    </div></div>
+    <div class="tip">💡 ${TIPS[phase]}</div>
+    ${tl ? `<div class="card" style="margin-top:14px"><h2>Aujourd'hui</h2>${summary(tl)}</div>` : ''}
+    <p class="muted" style="font-size:12px;margin-top:16px">Ces rappels ne remplacent pas la notice de ta pilule ni l'avis de ton médecin ou pharmacien.</p>`;
+}
+
+/* ============ Onglet Pilule ============ */
+const PILL_TYPES = [['21-7','21 comprimés + 7 jours de pause (ex. Leeloo Gé)'],['24-4','24 actifs + 4 jours de pause'],['28-0','28 comprimés en continu (sans pause)'],['21-0','21 en continu, pas de pause']];
+function renderPill(){
+  const P = data.pill || { name:'Leeloo Gé', active:21, pause:7, start:iso(today()), time:'20:00' };
+  const st = pillOn() ? pillStatus() : null;
+  let grid = '';
+  if (st){
+    const total = P.active+P.pause, t = today();
+    for (let i=0;i<total;i++){
+      const d = addDays(st.packStart,i), x = pillDay(d), k = iso(d), cls=['pd'];
+      if (!x.active) cls.push('pause'); else if (x.taken) cls.push('taken'); else if (d<t) cls.push('missed');
+      if (diff(d,t)===0) cls.push('now');
+      const click = x.active && d<=t ? (x.taken?`untakePill('${k}')`:`takePill('${k}')`) : '';
+      grid += `<button class="${cls.join(' ')}" ${click?`onclick="${click}"`:''} title="${fmt(d)}">${x.active?(x.taken?'✓':x.n):'·'}</button>`;
+    }
+  }
+  const notif = 'Notification' in window ? Notification.permission : 'unsupported';
+  app.innerHTML = `
+    <h1>Pilule 💊</h1>
+    ${st ? `<div class="card"><h2>Plaquette en cours</h2>
+      <div class="muted">Du ${fmt(st.packStart)} au ${fmt(addDays(st.resume,-1))} · touche un comprimé pour le cocher/décocher</div>
+      <div class="pill-grid">${grid}</div>
+      <div class="legend"><span><i style="background:var(--fertile)"></i>Pris</span><span><i style="background:#ffe1e1"></i>Non noté</span><span><i style="background:var(--period-soft)"></i>Pause</span></div>
+    </div>
+    <div class="card"><h2>⏰ Rappels & alarmes</h2>
+      <p class="muted"><b>Le plus fiable :</b> ajoute les alarmes dans le calendrier du téléphone. Il sonnera chaque jour à ${P.time} (+ un rappel 30 min après), même appli fermée, avec la pause et la reprise, pour les 13 prochaines plaquettes (~1 an).</p>
+      <button class="btn" onclick="exportIcs()">📅 Ajouter les alarmes au calendrier</button>
+      <p class="muted" style="font-size:13px">iPhone : si rien ne s'ouvre, ouvre l'appli dans <b>Safari</b> et réessaie, puis « Tout ajouter ».<br>Android : ouvre le fichier téléchargé avec <b>Google Agenda</b>.<br>Si tu changes l'heure ou la date, supprime l'ancien agenda « Pilule » et réimporte.</p>
+      <hr style="border:0;border-top:1px solid var(--line);margin:14px 0">
+      <p class="muted">Notifications de l'appli (fonctionnent surtout quand l'appli est ouverte ou récemment utilisée) :</p>
+      ${notif==='granted' ? '<div class="alert ok" style="margin:0">✓ Notifications activées</div>' : notif==='unsupported' ? '<p class="muted">Non disponibles sur cet appareil (sur iPhone : installe d\'abord l\'appli sur l\'écran d\'accueil).</p>' : '<button class="btn ghost" onclick="askNotif()">🔔 Activer les notifications</button>'}
+    </div>` : ''}
+    <div class="card"><h2>${st?'Réglages de la pilule':'Configurer ma pilule'}</h2>
+      <label>Nom de la pilule</label><input id="plName" value="${esc(P.name)}">
+      <label>Type de plaquette</label>
+      <select id="plType">${PILL_TYPES.map(([v,n])=>`<option value="${v}" ${v===P.active+'-'+P.pause?'selected':''}>${n}</option>`).join('')}</select>
+      <div class="row">
+        <div><label>1er comprimé de la plaquette en cours</label><input id="plStart" type="date" value="${P.start}"></div>
+        <div><label>Heure de prise</label><input id="plTime" type="time" value="${P.time}"></div>
+      </div>
+      <p class="muted" style="font-size:13px">Vérifie sur la boîte : Leeloo Gé se prend en général 21 jours puis 7 jours de pause.</p>
+      <button class="btn" id="plSave">${st?'Enregistrer':'Activer le suivi'}</button>
+      ${st?'<button class="btn danger" style="margin-top:8px" id="plOff">Arrêter le suivi de la pilule</button>':''}
+    </div>
+    <div class="card"><h2>En cas d'oubli</h2>
+      <p class="muted" style="margin:0">Pour une pilule combinée comme Leeloo Gé, en général :<br>
+      • <b>Moins de 12 h de retard</b> : prendre le comprimé tout de suite, puis continuer normalement.<br>
+      • <b>Plus de 12 h</b> : la protection peut être réduite — suivre la notice et demander conseil au pharmacien ou au médecin (préservatif les 7 jours suivants en général).<br>
+      Ces informations ne remplacent pas la notice.</p>
+    </div>`;
+  $('#plSave').onclick = () => {
+    const [a,b] = $('#plType').value.split('-').map(Number);
+    if (!$('#plStart').value || !$('#plTime').value) return alert('Indique la date et l\'heure.');
+    const first = !pillOn();
+    data.pill = { name:$('#plName').value.trim()||'Pilule', active:a, pause:b, start:$('#plStart').value, time:$('#plTime').value };
+    // 1re activation en cours de plaquette : les jours déjà passés sont considérés comme pris
+    if (first){ const st = pillDay(today()); if (st) for (let d=st.packStart; d<today(); d=addDays(d,1)) if (pillDay(d).active && !data.pillTaken[iso(d)]) data.pillTaken[iso(d)]='✓'; }
+    save(); toast('Pilule enregistrée ✓'); render();
+  };
+  if ($('#plOff')) $('#plOff').onclick = () => { if (confirm('Arrêter le suivi de la pilule ? L\'historique des prises est conservé.')) { data.pill=null; save(); render(); } };
+}
+
 /* ============ Saisie d'une journée ============ */
 function openLog(k){
   const d = parse(k);
@@ -443,6 +643,9 @@ function toast(msg){
 }
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => { tab=b.dataset.tab; render(); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+setInterval(()=>{ checkReminders(); if (tab==='home' && !$('#sheet').classList.contains('open')) render(); }, 60000);
+document.addEventListener('visibilitychange', ()=>{ if (!document.hidden){ checkReminders(); render(); } });
+setTimeout(checkReminders, 1500);
 render();
 </script>
 </body>

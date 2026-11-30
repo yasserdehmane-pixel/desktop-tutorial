@@ -8,6 +8,8 @@ Application web installable (PWA), en français, qui fonctionne hors ligne. **To
 - Calendrier coloré : règles, règles prévues, fenêtre fertile, ovulation
 - Journal quotidien : flux, symptômes, humeur, rapports, température, notes
 - Analyses : cycle moyen, régularité, historique, symptômes fréquents
+- **Suivi de pilule** (Leeloo Gé par défaut : 21 comprimés + 7 jours de pause, modifiable) : comprimé du jour, retards, oublis, début de pause et reprise
+- **Alarmes** : export vers le calendrier du téléphone (.ics) qui sonne chaque jour à l'heure de prise, même appli fermée, + notifications de l'appli
 - Sauvegarde / restauration en fichier JSON
 
 ## Mise en ligne (GitHub Pages)
