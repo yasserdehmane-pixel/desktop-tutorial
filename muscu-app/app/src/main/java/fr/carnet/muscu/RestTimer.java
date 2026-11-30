@@ -12,7 +12,13 @@ import android.graphics.drawable.Icon;
 import android.media.AudioAttributes;
 import android.media.RingtoneManager;
 import android.os.Build;
+import android.os.SystemClock;
 import android.os.VibrationEffect;
+import android.widget.RemoteViews;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 import android.os.Vibrator;
 
 /**
@@ -75,14 +81,26 @@ public class RestTimer {
   static void showRunning(Context c, long endAt) {
     createChannels(c);
     long left = Math.max(1000, endAt - System.currentTimeMillis());
+    // Base du Chronometer = horloge "elapsedRealtime" au moment de la fin du repos
+    long base = SystemClock.elapsedRealtime() + (endAt - System.currentTimeMillis());
+    String fin = new SimpleDateFormat("HH:mm:ss", Locale.FRANCE).format(new Date(endAt));
+    RemoteViews small = new RemoteViews(c.getPackageName(), R.layout.notif_rest);
+    small.setChronometer(R.id.chrono, base, null, true);
+    small.setChronometerCountDown(R.id.chrono, true);
+    small.setTextViewText(R.id.label, "Repos en cours\nfin à " + fin);
+    RemoteViews big = new RemoteViews(c.getPackageName(), R.layout.notif_rest_big);
+    big.setChronometer(R.id.chrono, base, null, true);
+    big.setChronometerCountDown(R.id.chrono, true);
+    big.setTextViewText(R.id.label, "Fin à " + fin + " · prépare la série suivante 💪");
     Notification n = new Notification.Builder(c, CH_RUN)
         .setSmallIcon(R.drawable.ic_stat_timer)
         .setContentTitle("Repos en cours")
-        .setContentText("Prépare la série suivante 💪")
-        .setUsesChronometer(true)
-        .setChronometerCountDown(true)
-        .setWhen(endAt)
-        .setShowWhen(true)
+        .setContentText("Fin à " + fin)
+        .setStyle(new Notification.DecoratedCustomViewStyle())
+        .setCustomContentView(small)
+        .setCustomBigContentView(big)
+        .setCustomHeadsUpContentView(small)
+        .setShowWhen(false)
         .setOngoing(true)
         .setOnlyAlertOnce(true)
         .setColor(0xFF9695E8)

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Notification repliée : gros décompte sur une ligne -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="match_parent" android:layout_height="wrap_content"
+  android:orientation="horizontal" android:gravity="center_vertical">
+  <Chronometer android:id="@+id/chrono"
+    android:layout_width="wrap_content" android:layout_height="wrap_content"
+    android:textAppearance="@android:style/TextAppearance.Material.Notification.Title"
+    android:textSize="34sp" android:textStyle="bold" android:fontFeatureSettings="tnum"
+    android:includeFontPadding="false" />
+  <TextView android:id="@+id/label"
+    android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+    android:layout_marginStart="14dp"
+    android:textAppearance="@android:style/TextAppearance.Material.Notification"
+    android:textSize="13sp" android:maxLines="2" />
+</LinearLayout>
