@@ -248,8 +248,6 @@ function dayInfo(d){
   }
   if (pillOn()){
     const pd = pillDay(d);
-    info.fertile = info.ovu = false;
-    info.pred = !!(pd && !pd.active && d >= today() && !info.period);
     info.pillMissed = !!(pd && pd.active && !pd.taken && d < today());
   }
   return info;
@@ -334,10 +332,9 @@ function renderSetup(){
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 
 function renderHome(){
-  if (pillOn()) return renderHomePill();
   const cur = current();
   const t = today(), tl = data.logs[iso(t)];
-  if (!cur){ app.innerHTML = `<h1>Bonjour${data.name?' '+esc(data.name):''} 👋</h1><div class="card"><p>Enregistre tes prochaines règles pour voir tes prédictions.</p><button class="btn" onclick="openLog('${iso(t)}')">Ajouter des règles</button></div>`; return; }
+  if (!cur){ app.innerHTML = `<h1>Bonjour${data.name?' '+esc(data.name):''} 👋</h1>${pillOn() ? pillCardHtml() : ''}<div class="card"><p>Enregistre tes prochaines règles pour voir tes prédictions.</p><button class="btn" onclick="openLog('${iso(t)}')">Ajouter des règles</button></div>`; return; }
   const { s, c, dayN, toNext, late, lateBy, phase, color, bg } = cur;
   const R=105, C=2*Math.PI*R, len=s.cycleLen;
   const arc = (from,to,col,w=18) => `<circle cx="125" cy="125" r="${R}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-dasharray="${Math.max(0,(to-from)/len*C-2)} ${C}" stroke-dashoffset="${-from/len*C}"/>`;
@@ -347,6 +344,7 @@ function renderHome(){
   const lbl = late ? 'de retard' : toNext===0 ? 'règles prévues' : 'avant les règles';
   app.innerHTML = `
     <h1>Bonjour${data.name?' '+esc(data.name):''} 👋</h1>
+    ${pillOn() ? pillCardHtml() : ''}
     <div class="card" style="text-align:center">
       <div class="muted" style="text-transform:capitalize">${fmtLong(t)}</div>
       <div class="ring-wrap">
@@ -415,9 +413,10 @@ function renderCalendar(){
       <div class="grid">${cells}</div>
       <div class="legend">
         <span><i style="background:var(--period)"></i>Règles</span>
-        <span><i style="border:2px dashed var(--pred)"></i>${pillOn()?'Pause pilule':'Règles prévues'}</span>
-        ${pillOn() ? '<span><b style="color:#c0392b">!</b> Pilule oubliée</span>' : `<span><i style="background:var(--fertile-soft)"></i>Fertile</span>
-        <span><i style="background:var(--fertile)"></i>Ovulation</span>`}
+        <span><i style="border:2px dashed var(--pred)"></i>Règles prévues</span>
+        <span><i style="background:var(--fertile-soft)"></i>Fertile</span>
+        <span><i style="background:var(--fertile)"></i>Ovulation</span>
+        ${pillOn() ? '<span><b style="color:#c0392b">!</b> Pilule oubliée</span>' : ''}
         <span><i style="background:var(--accent);width:6px;height:6px"></i>Notes</span>
       </div>
     </div>
@@ -482,51 +481,22 @@ function renderSettings(){
 }
 
 /* ============ Accueil en mode pilule ============ */
-function renderHomePill(){
-  const P = data.pill, st = pillStatus(), t = today(), tl = data.logs[iso(t)];
-  if (!st){ app.innerHTML = `<h1>Bonjour${data.name?' '+esc(data.name):''} 👋</h1><div class="card"><p>Ta plaquette commence le ${fmt(parse(P.start))}.</p></div>`; return; }
-  const total = P.active + P.pause, R=105, C=2*Math.PI*R;
-  const arc = (from,to,col,w=18) => `<circle cx="125" cy="125" r="${R}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-dasharray="${Math.max(0,(to-from)/total*C-3)} ${C}" stroke-dashoffset="${-from/total*C}"/>`;
-  const pos = st.k/total*2*Math.PI + Math.PI/total;
-  const phase = st.active ? 'Pilule active' : 'Pause pilule';
-  let center, action, alerts = '';
+function pillCardHtml(){
+  const P = data.pill, st = pillStatus(), t = today();
+  if (!st) return `<div class="card">💊 Ta plaquette commence le ${fmt(parse(P.start))}.</div>`;
+  let alerts = '', main, action = '';
   if (st.active){
-    center = `<div class="lbl">Comprimé</div><div class="big">${st.n}<span style="font-size:22px;color:var(--muted)">/${P.active}</span></div><div class="lbl">${st.taken?'pris à '+st.taken+' ✓':'à prendre à '+P.time}</div>`;
-    action = st.taken ? `<button class="btn ghost" onclick="untakePill('${iso(t)}')">✓ Pris à ${st.taken} — annuler</button>`
-                      : `<button class="btn" style="background:var(--fertile)" onclick="takePill('${iso(t)}')">💊 J'ai pris ma pilule</button>`;
+    main = `<b style="font-size:18px">💊 Comprimé ${st.n}/${P.active}</b><div class="muted">${st.taken?'Pris à '+st.taken+' ✓':'À prendre à '+P.time}${P.pause?' · pause le '+fmt(st.pauseStart):''}</div>`;
+    action = st.taken ? `<button class="btn ghost" style="width:auto;padding:10px 14px" onclick="untakePill('${iso(t)}')">Annuler</button>`
+                      : `<button class="btn" style="width:auto;padding:10px 14px;background:var(--fertile)" onclick="takePill('${iso(t)}')">Je l'ai prise ✓</button>`;
     if (!st.taken && st.lateMin >= 12*60) alerts += `<div class="alert red">⚠️ Plus de 12 h de retard : prends-la dès que possible et consulte la notice ou ton pharmacien (protection possiblement réduite).</div>`;
-    else if (!st.taken && st.lateMin > 0) alerts += `<div class="alert red">⏰ En retard de ${st.lateMin>=60?Math.floor(st.lateMin/60)+' h '+(st.lateMin%60)+' min':st.lateMin+' min'} — prends-la maintenant.</div>`;
+    else if (!st.taken && st.lateMin > 0) alerts += `<div class="alert red">⏰ Pilule en retard de ${st.lateMin>=60?Math.floor(st.lateMin/60)+' h '+(st.lateMin%60)+' min':st.lateMin+' min'} — prends-la maintenant.</div>`;
   } else {
-    center = `<div class="lbl">Pause</div><div class="big">J${st.pauseDay}<span style="font-size:22px;color:var(--muted)">/${P.pause}</span></div><div class="lbl">reprise ${diff(st.resume,t)===1?'<b>demain</b>':'le '+fmt(st.resume)}<br>à ${P.time}</div>`;
-    action = '';
+    main = `<b style="font-size:18px">⏸️ Pause pilule J${st.pauseDay}/${P.pause}</b><div class="muted">Reprise ${diff(st.resume,t)===1?'<b>demain</b>':'le '+fmt(st.resume)} à ${P.time}</div>`;
   }
   if (st.missed.length) alerts += `<div class="alert red">❗ ${st.missed.length===1?'Comprimé du '+fmt(st.missed[0])+' non noté':st.missed.length+' comprimés non notés dans cette plaquette'}. <a href="#" onclick="tab='pill';render();return false">Vérifier</a></div>`;
-  app.innerHTML = `
-    <h1>Bonjour${data.name?' '+esc(data.name):''} 👋</h1>
-    ${alerts}
-    <div class="card" style="text-align:center">
-      <div class="muted" style="text-transform:capitalize">${fmtLong(t)}</div>
-      <div class="ring-wrap">
-        <svg viewBox="0 0 250 250">
-          <circle cx="125" cy="125" r="${R}" fill="none" stroke="#f6eef1" stroke-width="18"/>
-          ${arc(0, P.active, getVar('--fertile'))}
-          ${P.pause ? arc(P.active, total, getVar('--period')) : ''}
-          <circle cx="${125+R*Math.cos(pos)}" cy="${125+R*Math.sin(pos)}" r="13" fill="#fff" stroke="${getVar('--accent')}" stroke-width="5"/>
-        </svg>
-        <div class="ring-center">${center}<span class="phase" style="color:${st.active?getVar('--ovu'):getVar('--period')};background:${st.active?getVar('--fertile-soft'):getVar('--period-soft')}">${esc(P.name)}</span></div>
-      </div>
-      ${action}
-      <button class="btn sec" style="margin-top:8px" onclick="openLog('${iso(t)}')">${tl ? '✏️ Modifier ma journée' : '＋ Noter règles / symptômes / humeur'}</button>
-    </div>
-    <div class="card"><div class="stats">
-      ${P.pause ? `<div class="stat"><span class="muted">${st.active?'Début de la pause':'Pause depuis le'}</span><b>${fmt(st.pauseStart)}</b></div>
-      <div class="stat"><span class="muted">Reprise</span><b>${fmt(st.resume)}</b></div>` : `<div class="stat"><span class="muted">Nouvelle plaquette</span><b>${fmt(st.resume)}</b></div>`}
-      <div class="stat"><span class="muted">Heure de prise</span><b>${P.time}</b></div>
-      <div class="stat"><span class="muted">Plaquette</span><b>${P.active}${P.pause?' + '+P.pause+' pause':' en continu'}</b></div>
-    </div></div>
-    <div class="tip">💡 ${TIPS[phase]}</div>
-    ${tl ? `<div class="card" style="margin-top:14px"><h2>Aujourd'hui</h2>${summary(tl)}</div>` : ''}
-    <p class="muted" style="font-size:12px;margin-top:16px">Ces rappels ne remplacent pas la notice de ta pilule ni l'avis de ton médecin ou pharmacien.</p>`;
+  return `${alerts}<div class="card" style="display:flex;align-items:center;gap:12px;padding:14px 16px">
+    <div style="flex:1;cursor:pointer" onclick="tab='pill';render()">${main}</div>${action}</div>`;
 }
 
 /* ============ Onglet Pilule ============ */
